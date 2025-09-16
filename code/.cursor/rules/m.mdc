@@ -1,0 +1,12 @@
+---
+description:
+globs:
+alwaysApply: true
+---
+
+将复杂的服务器分解成较小的部分
+在继续之前彻底测试每个组件
+时刻牢记安全性 - 适当验证输入并限制访问
+为未来的维护编写良好的文档
+仔细遵循 MCP 协议规范, 请查看 modelcontextprotocol.io-llms-full.txt 文档
+​
