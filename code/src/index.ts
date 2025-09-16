@@ -1,10 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import express from "express";
-import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
-
-// Create a map to store the transport for each session
-const sessionTransport: Map<string, SSEServerTransport> = new Map();
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import cors from "cors";
 
 // Create a new server instance every time a new connection is made to ensure concurrency
 const createServer = () => {
@@ -36,38 +34,66 @@ const createServer = () => {
 }
 
 const app = express();
+app.use(express.json());
 
-app.get("/sse", async (req, res) => {
-  console.log("SSE connection opened");
-  console.log("Request Headers:", req?.headers); // 按需输出特定属性
-  console.log("Request Query:", req?.query);
+// Configure CORS to expose Mcp-Session-Id header for browser-based clients
+app.use(cors({
+  origin: '*', // Allow all origins - adjust as needed for production
+  exposedHeaders: ['Mcp-Session-Id']
+}));
+
+app.post('/mcp', async (req, res) => {
   const server = createServer();
-  server.server.onclose = async () => {
-    await server.close();
-    sessionTransport.delete(transport.sessionId);
-  };
-  const transport = new SSEServerTransport("/messages", res);
-  sessionTransport.set(transport.sessionId, transport);
-  await server.server.connect(transport);
-  return;
+  try {
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+    res.on('close', () => {
+      console.log('Request closed');
+      transport.close();
+      server.close();
+    });
+  } catch (error) {
+    console.error('Error handling MCP request:', error);
+    if (!res.headersSent) {
+      res.status(500).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32603,
+          message: 'Internal server error',
+        },
+        id: null,
+      });
+    }
+  }
 });
 
-app.post("/messages", async (req, res) => {
-  const sessionId = req.query.sessionId as string;
-  if (!sessionId) {
-      throw new Error("sessionId query parameter is required");
-  }
-  const transport = sessionTransport.get(sessionId);
-  if (transport) {
-    console.log("SSE message received");
-    console.log("Request Headers:", req?.headers); // 按需输出特定属性
-    console.log("Request Query:", req?.query);
-    console.log("Request Body:", req?.body);
-    await transport.handlePostMessage(req, res);
-  }
-  return;
+app.get('/mcp', async (req, res) => {
+  console.log('Received GET MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
+});
+
+app.delete('/mcp', async (req, res) => {
+  console.log('Received DELETE MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
 });
 
 app.listen(8080, () => {
-  console.log('MCP Server running on port 8080');
+  console.log('MCP Streamable HTTP Server running on port 8080');
 });
